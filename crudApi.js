@@ -100,9 +100,7 @@ function loadWindowList(addCurrentSession) {
             tabInData.lines = wrapText((currentTab.title || currentTab.url || currentTab.pendingUrl || ''));
             tabInData.url = currentTab.url || '';
             tabInData.pendingUrl = currentTab.pendingUrl || '';
-            tabInData.toggle = currentTab.toggle;
             tabInData.deleted = false;
-            tabInData.read = currentTab.read;
             tabInData.favIconUrl = currentTab.favIconUrl || '';
             tabInData.parentId = currentTab.openerTabId ? currentTab.openerTabId : data[currentTab.id].parentId;
             tabInData.active = currentTab.active || false;

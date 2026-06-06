@@ -1012,9 +1012,25 @@ document.addEventListener('DOMContentLoaded', function () {
       if (!closedGroupStack.length) return;
       var group    = closedGroupStack.pop();
       var restored = 0;
+      // Restore in original order (parents first via DFS); pendingResume
+      // reconnects each new Chrome tab to its existing tree node so the
+      // hierarchy is preserved.
       group.ids.forEach(function (id) {
         var tab = window.data && window.data[id];
-        if (tab && tab.deleted) { tab.deleted = false; restored++; }
+        if (!tab || !tab.deleted) return;
+        tab.deleted = false;
+        restored++;
+        var url = tab.url || tab.pendingUrl || '';
+        if (url) {
+          if (!pendingResume[url]) pendingResume[url] = [];
+          pendingResume[url].push(tab);
+        }
+        var windowId = tab.windowId;
+        var windowIsLive = windowId && Object.keys(window.data || {}).some(function (k) {
+          var t = window.data[k];
+          return !t.deleted && !t.suspended && t.windowId === windowId;
+        });
+        BrowserApi.createTab(url, windowIsLive ? windowId : null);
       });
       renderAll();
       if (restored) showToast('Restored ' + restored + ' tab' + (restored > 1 ? 's' : ''));
@@ -1033,12 +1049,20 @@ chrome.runtime.onMessage.addListener(function (message) {
     var suspendedNode = newUrl && pendingResume[newUrl] && pendingResume[newUrl].shift();
     if (!pendingResume[newUrl] || !pendingResume[newUrl].length) delete pendingResume[newUrl];
     if (suspendedNode) {
-      delete window.data[suspendedNode.id];
+      var oldId = suspendedNode.id;
+      delete window.data[oldId];
       suspendedNode.id        = message.tab.id;
       suspendedNode.windowId  = message.tab.windowId;
       suspendedNode.suspended = false;
       suspendedNode.active    = message.tab.active || false;
       window.data[suspendedNode.id] = suspendedNode;
+      // Remap any child nodes still referencing the old id so dataToLocalRoot
+      // doesn't orphan them on the next round-trip.
+      Object.keys(window.data).forEach(function (k) {
+        if (window.data[k].parentId == oldId) {
+          window.data[k].parentId = String(message.tab.id);
+        }
+      });
       if (typeof localStore === 'function') localStore();
       renderAll();
     } else {
