@@ -1014,7 +1014,19 @@ document.addEventListener('DOMContentLoaded', function () {
       var restored = 0;
       group.ids.forEach(function (id) {
         var tab = window.data && window.data[id];
-        if (tab && tab.deleted) { tab.deleted = false; restored++; }
+        if (!tab || !tab.deleted) return;
+        var url = tab.url || tab.pendingUrl || '';
+        if (url && url !== 'chrome://newtab/') {
+          // Queue node for reuse so tabCreated reattaches it (preserves tree position
+          // and customTitle), then ask Chrome to open the tab.
+          if (!pendingResume[url]) pendingResume[url] = [];
+          pendingResume[url].push(tab);
+          BrowserApi.createTab(url, tab.windowId);
+        } else {
+          // No URL to reopen — just visually restore the ghost row.
+          tab.deleted = false;
+        }
+        restored++;
       });
       renderAll();
       if (restored) showToast('Restored ' + restored + ' tab' + (restored > 1 ? 's' : ''));
@@ -1033,12 +1045,21 @@ chrome.runtime.onMessage.addListener(function (message) {
     var suspendedNode = newUrl && pendingResume[newUrl] && pendingResume[newUrl].shift();
     if (!pendingResume[newUrl] || !pendingResume[newUrl].length) delete pendingResume[newUrl];
     if (suspendedNode) {
-      delete window.data[suspendedNode.id];
+      var oldId = suspendedNode.id;
+      delete window.data[oldId];
       suspendedNode.id        = message.tab.id;
       suspendedNode.windowId  = message.tab.windowId;
       suspendedNode.suspended = false;
+      suspendedNode.deleted   = false;  // Ctrl+Z restore also queues here
       suspendedNode.active    = message.tab.active || false;
       window.data[suspendedNode.id] = suspendedNode;
+      // Remap any child nodes whose parentId still points to the old (pre-Chrome) id
+      if (oldId !== message.tab.id) {
+        Object.keys(window.data).forEach(function (k) {
+          var t = window.data[k];
+          if (t.parentId == oldId) t.parentId = message.tab.id;  // == handles string|number
+        });
+      }
       if (typeof localStore === 'function') localStore();
       renderAll();
     } else {

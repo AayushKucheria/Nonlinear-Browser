@@ -174,6 +174,17 @@ describe('addNewTab', () => {
     // data entry created
     expect(window.data[20]).toBeDefined();
   });
+
+  test('orphan openerTabId (parent missing from data) — promoted to root, no crash', () => {
+    // parent id 999 is not in data
+    const tab = { id: 21, title: 'Orphan', url: 'https://orphan.com',
+                  openerTabId: 999, pendingUrl: '', favIconUrl: '', windowId: 1 };
+
+    expect(() => addNewTab(tab)).not.toThrow();
+    expect(window.localRoot.children).toHaveLength(1);
+    expect(window.localRoot.children[0].id).toBe(21);
+    expect(window.data[21].parentId).toBe('');  // demoted to root
+  });
 });
 
 // ─── removeSubtree ───────────────────────────────────────────────────────────
