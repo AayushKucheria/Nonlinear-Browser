@@ -203,7 +203,14 @@ function addNewTab(tab) {
   }
   else {
     const parentElement = data[tabObj.parentId];
-    parentElement.children.unshift(tabObj);
+    if (parentElement) {
+      parentElement.children.unshift(tabObj);
+    } else {
+      // Opener not in data (e.g. extension page, or opener closed before tabCreated arrived).
+      // Promote to root so the tab stays visible instead of crashing.
+      tabObj.parentId = '';
+      window.localRoot.children.unshift(tabObj);
+    }
     updateTree(window.localRoot);
   }
   localStore();
