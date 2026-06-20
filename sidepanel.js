@@ -1014,7 +1014,26 @@ document.addEventListener('DOMContentLoaded', function () {
       var restored = 0;
       group.ids.forEach(function (id) {
         var tab = window.data && window.data[id];
-        if (tab && tab.deleted) { tab.deleted = false; restored++; }
+        if (!tab || !tab.deleted) return;
+
+        var url = tab.url || tab.pendingUrl || '';
+        if (!url) {
+          // No URL to reopen — fall back to in-tree restore only
+          tab.deleted = false;
+          restored++;
+          return;
+        }
+        // Reopen in Chrome; tabCreated handler reuses this tree node via pendingResume
+        if (!pendingResume[url]) pendingResume[url] = [];
+        pendingResume[url].push(tab);
+
+        var windowId = tab.windowId;
+        var windowIsLive = windowId && Object.keys(window.data || {}).some(function (k) {
+          var t = window.data[k];
+          return !t.deleted && !t.suspended && t.windowId === windowId;
+        });
+        BrowserApi.createTab(url, windowIsLive ? windowId : null);
+        restored++;
       });
       renderAll();
       if (restored) showToast('Restored ' + restored + ' tab' + (restored > 1 ? 's' : ''));
@@ -1037,6 +1056,7 @@ chrome.runtime.onMessage.addListener(function (message) {
       suspendedNode.id        = message.tab.id;
       suspendedNode.windowId  = message.tab.windowId;
       suspendedNode.suspended = false;
+      suspendedNode.deleted   = false;
       suspendedNode.active    = message.tab.active || false;
       window.data[suspendedNode.id] = suspendedNode;
       if (typeof localStore === 'function') localStore();
