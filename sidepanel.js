@@ -1014,7 +1014,25 @@ document.addEventListener('DOMContentLoaded', function () {
       var restored = 0;
       group.ids.forEach(function (id) {
         var tab = window.data && window.data[id];
-        if (tab && tab.deleted) { tab.deleted = false; restored++; }
+        if (!tab || !tab.deleted) return;
+        var url = tab.url || tab.pendingUrl || '';
+        if (!url) {
+          // No URL to re-open; just un-delete the ghost node
+          tab.deleted = false;
+          restored++;
+          return;
+        }
+        // Re-open in Chrome and re-attach the existing tree node via
+        // pendingResume so tree position is preserved.
+        if (!pendingResume[url]) pendingResume[url] = [];
+        pendingResume[url].push(tab);
+        var windowId = tab.windowId;
+        var windowIsLive = windowId && Object.keys(window.data || {}).some(function (k) {
+          var t = window.data[k];
+          return !t.deleted && !t.suspended && t.windowId === windowId;
+        });
+        BrowserApi.createTab(url, windowIsLive ? windowId : null);
+        restored++;
       });
       renderAll();
       if (restored) showToast('Restored ' + restored + ' tab' + (restored > 1 ? 's' : ''));
@@ -1037,6 +1055,7 @@ chrome.runtime.onMessage.addListener(function (message) {
       suspendedNode.id        = message.tab.id;
       suspendedNode.windowId  = message.tab.windowId;
       suspendedNode.suspended = false;
+      suspendedNode.deleted   = false;  // also covers undo-restore path
       suspendedNode.active    = message.tab.active || false;
       window.data[suspendedNode.id] = suspendedNode;
       if (typeof localStore === 'function') localStore();
@@ -1067,15 +1086,16 @@ chrome.runtime.onMessage.addListener(function (message) {
 
       if (!closedByExtension) {
         // Tab was closed externally (Chrome tab bar / another extension).
-        // Re-parent any live children so they stay visible in the sidebar
-        // instead of becoming invisible orphans under a deleted parent.
-        var liveChildren = (tab.children || []).filter(function (c) { return !c.deleted && !c.suspended; });
-        if (liveChildren.length > 0) {
+        // Re-parent any non-deleted children (live OR suspended) so they
+        // stay visible in the sidebar — suspended children would otherwise
+        // become invisible orphans in window.data, with no way to resume.
+        var survivingChildren = (tab.children || []).filter(function (c) { return !c.deleted; });
+        if (survivingChildren.length > 0) {
           var gp = tab.parentId ? (window.data[tab.parentId] || window.localRoot) : window.localRoot;
           if (!gp || gp.deleted) gp = window.localRoot;
           var newParentId = (gp === window.localRoot) ? '' : String(gp.id);
           var tabIdx = gp.children.indexOf(tab);
-          liveChildren.forEach(function (c, ci) {
+          survivingChildren.forEach(function (c, ci) {
             c.parentId = newParentId;
             if (tabIdx !== -1) {
               gp.children.splice(tabIdx + 1 + ci, 0, c);
@@ -1083,8 +1103,8 @@ chrome.runtime.onMessage.addListener(function (message) {
               gp.children.push(c);
             }
           });
-          // Detach live children from the closing tab's children list
-          tab.children = tab.children.filter(function (c) { return c.deleted || c.suspended; });
+          // Detach surviving children; only deleted ghosts remain for _hardDeleteTab
+          tab.children = tab.children.filter(function (c) { return c.deleted; });
         }
       }
 
