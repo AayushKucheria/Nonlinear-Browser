@@ -1014,7 +1014,26 @@ document.addEventListener('DOMContentLoaded', function () {
       var restored = 0;
       group.ids.forEach(function (id) {
         var tab = window.data && window.data[id];
-        if (tab && tab.deleted) { tab.deleted = false; restored++; }
+        if (!tab || !tab.deleted) return;
+        tab.deleted = false;
+        restored++;
+
+        // Suspended tabs were never live in Chrome at close time — restore ghost only.
+        if (tab.suspended) return;
+
+        // Re-create the tab in Chrome and reuse the tree node via pendingResume:
+        // tabCreated fires → resume path matches by URL, swaps in the new tabId,
+        // preserving parentId / children / customTitle / windowId ordering.
+        var url = tab.url || tab.pendingUrl || '';
+        if (!url) return;
+        if (!pendingResume[url]) pendingResume[url] = [];
+        pendingResume[url].push(tab);
+        var windowId = tab.windowId;
+        var windowIsLive = windowId && Object.keys(window.data || {}).some(function (k) {
+          var t = window.data[k];
+          return !t.deleted && !t.suspended && t.windowId === windowId;
+        });
+        BrowserApi.createTab(url, windowIsLive ? windowId : null);
       });
       renderAll();
       if (restored) showToast('Restored ' + restored + ' tab' + (restored > 1 ? 's' : ''));
